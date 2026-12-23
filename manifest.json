@@ -1,0 +1,10 @@
+{
+	"id": "exchangerates-dev",
+	"name": "exchangerates.dev",
+	"version": "0.1.0",
+	"minAppVersion": "1.11.4",
+	"description": "Show live and historical currency exchange rates and conversions in your notes, using your exchangerates.dev API key.",
+	"author": "Lavrox",
+	"authorUrl": "https://exchangerates.dev",
+	"isDesktopOnly": false
+}
