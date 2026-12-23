@@ -1,4 +1,4 @@
-import { Plugin, requestUrl } from 'obsidian';
+import { MarkdownView, Notice, Plugin, requestUrl } from 'obsidian';
 import { RatesClient } from './client';
 import { InsertRateModal } from './modal';
 import { parseInline } from './parse';
@@ -27,19 +27,22 @@ export default class ExchangeratesPlugin extends Plugin {
 		this.addSettingTab(new ExchangeratesSettingTab(this.app, this));
 
 		// `fx:usd:eur` written between backticks in a note becomes the rate.
+		// The processors return a promise, so a renderer that waits (export to PDF) gets the finished text, not the "…" placeholder.
 		this.registerMarkdownPostProcessor((el) => {
+			const work: Promise<void>[] = [];
 			for (const code of Array.from(el.querySelectorAll('code'))) {
 				if (code.parentElement?.tagName === 'PRE') continue;
 				const expression = parseInline(code.textContent ?? '');
 				if (!expression) continue;
 				const span = createSpan({ cls: 'exchangerates-dev-inline', text: '…' });
 				code.replaceWith(span);
-				void renderInto(span, this.client, expression, this.settings.decimals);
+				work.push(renderInto(span, this.client, expression, this.settings.decimals));
 			}
+			return Promise.all(work).then(() => undefined);
 		});
 
 		this.registerMarkdownCodeBlockProcessor('exchangerates', (source, el) => {
-			renderBlock(el, this.client, source, this.settings.decimals);
+			return renderBlock(el, this.client, source, this.settings.decimals);
 		});
 
 		this.addCommand({
@@ -53,8 +56,19 @@ export default class ExchangeratesPlugin extends Plugin {
 		this.addCommand({
 			id: 'refresh-rates',
 			name: 'Refresh rates',
-			callback: () => this.client.clear(),
+			callback: () => {
+				this.refresh();
+				new Notice('Rates refreshed.');
+			},
 		});
+	}
+
+	/** Forgets the kept rates and draws the open notes again, so a new key or a refresh shows at once. */
+	refresh(): void {
+		this.client.clear();
+		for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
+			if (leaf.view instanceof MarkdownView) leaf.view.previewMode.rerender(true);
+		}
 	}
 
 	async loadSettings(): Promise<void> {

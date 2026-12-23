@@ -14,7 +14,7 @@ function fail(status: number, code: string, message: string): HttpReply {
 
 function setup(replies: HttpReply[] | ((url: string) => HttpReply), key: string | null = KEY) {
 	const calls: { url: string; headers: Record<string, string> }[] = [];
-	let clock = 1_000_000;
+	let clock = Date.parse('2026-12-23T01:00:00Z');
 	const transport: Transport = (url, headers) => {
 		calls.push({ url, headers });
 		const reply = typeof replies === 'function' ? replies(url) : (replies[calls.length - 1] ?? replies[replies.length - 1]);
@@ -31,7 +31,7 @@ describe('RatesClient', () => {
 		const { client, calls } = setup([LATEST]);
 		await client.convert({ from: 'usd'.toUpperCase(), to: 'EUR', amount: null, date: null });
 		expect(calls).toHaveLength(1);
-		expect(calls[0]?.url).toBe(`${BASE_URL}/v1/rates/latest/USD`);
+		expect(calls[0]?.url).toBe(`${BASE_URL}/v1/rates/latest/USD?decimal_places=12`);
 		expect(calls[0]?.headers['X-API-Key']).toBe(KEY);
 		expect(calls[0]?.url).not.toContain(KEY);
 	});
@@ -52,19 +52,21 @@ describe('RatesClient', () => {
 		expect(calls).toHaveLength(1);
 	});
 
-	it('asks again after an hour for the latest table, never for a past day', async () => {
+	it('asks again after an hour for the latest table, never for a settled past day', async () => {
 		const past = ok({ base: 'USD', requested_date: '2026-12-18', as_of: '2026-12-18T00:00:00Z', rates: { EUR: 0.93 } });
 		const { client, calls, tick } = setup((url) => (url.includes('historical') ? past : LATEST));
 		await client.convert({ from: 'USD', to: 'EUR', amount: null, date: null });
 		await client.convert({ from: 'USD', to: 'EUR', amount: null, date: '2026-12-18' });
 		tick(59 * 60 * 1000);
 		await client.convert({ from: 'USD', to: 'EUR', amount: null, date: null });
+		await client.convert({ from: 'USD', to: 'EUR', amount: null, date: '2026-12-18' });
 		expect(calls).toHaveLength(2);
 		tick(2 * 60 * 1000);
 		await client.convert({ from: 'USD', to: 'EUR', amount: null, date: null });
 		await client.convert({ from: 'USD', to: 'EUR', amount: null, date: '2026-12-18' });
+		// The latest table is fetched again after an hour. 18 Dec is five days old, so it is settled and kept.
 		expect(calls).toHaveLength(3);
-		expect(calls[1]?.url).toBe(`${BASE_URL}/v1/rates/historical/USD/2026-12-18`);
+		expect(calls[1]?.url).toBe(`${BASE_URL}/v1/rates/historical/USD/2026-12-18?decimal_places=12`);
 	});
 
 	it('reports the earlier day a weekend rate comes from', async () => {
@@ -144,7 +146,7 @@ describe('RatesClient', () => {
 
 	it('rejects values that could change the path', async () => {
 		const { client, calls } = setup([LATEST]);
-		await expect(client.table('../x', null)).rejects.toThrow('not a currency code');
+		await expect(client.table('../x', null)).rejects.toThrow('not a three-letter currency code');
 		await expect(client.table('USD', '2026-12-18/../..')).rejects.toThrow('not a date');
 		await expect(client.table('USD', '1979-12-31')).rejects.toThrow('no rates before 1980-01-01');
 		expect(calls).toHaveLength(0);
@@ -167,5 +169,90 @@ describe('cleanKey', () => {
 		}
 		expect(() => cleanKey('')).toThrow('Add your API key');
 		expect(() => cleanKey(null)).toThrow('Add your API key');
+	});
+});
+
+
+describe('RatesClient: freshness, failures and key changes', () => {
+	const day = (date: string) =>
+		ok({ base: 'USD', requested_date: date, as_of: `${date}T00:00:00Z`, rates: { EUR: 0.93 } });
+
+	it('keeps a day that can still change (the last two days) for an hour only', async () => {
+		const { client, calls, tick } = setup((url) => day(url.includes('2026-12-22') ? '2026-12-22' : '2026-12-20'));
+		await client.table('USD', '2026-12-22');
+		await client.table('USD', '2026-12-20');
+		tick(61 * 60 * 1000);
+		await client.table('USD', '2026-12-22');
+		await client.table('USD', '2026-12-20');
+		// 22 Dec is recent (fetched twice); 20 Dec is three days old at 23 Dec 01:00 plus an hour (settled, fetched once).
+		expect(calls.filter((c) => c.url.includes('2026-12-22'))).toHaveLength(2);
+		expect(calls.filter((c) => c.url.includes('2026-12-20'))).toHaveLength(1);
+	});
+
+	it('uses the older of the base and the quote date as the rate date', async () => {
+		const table = ok({ base: 'GBP', as_of: '2026-12-23T00:00:00Z', rates: { EUR: 1.17 }, fallback_dates: { GBP: '2026-12-22', EUR: '2026-12-22' } });
+		const { client } = setup([table]);
+		const c = await client.convert({ from: 'GBP', to: 'EUR', amount: 1, date: null });
+		expect(c.rateDate).toBe('2026-12-22');
+		const onlyBase = ok({ base: 'GBP', as_of: '2026-12-23T00:00:00Z', rates: { EUR: 1.17 }, fallback_dates: { GBP: '2026-12-21' } });
+		expect((await setup([onlyBase]).client.convert({ from: 'GBP', to: 'EUR', amount: null, date: null })).rateDate).toBe('2026-12-21');
+	});
+
+	it('does not repeat a call that came back without rates, or a network failure, for a minute', async () => {
+		const noRates = setup([ok({ base: 'USD' })]);
+		await expect(noRates.client.table('USD', null)).rejects.toThrow('without rates');
+		await expect(noRates.client.table('USD', null)).rejects.toThrow('without rates');
+		expect(noRates.calls).toHaveLength(1);
+		let n = 0;
+		const down = new RatesClient(() => (n++, Promise.reject(new Error('offline'))), () => KEY);
+		await expect(down.table('USD', null)).rejects.toThrow('Could not reach');
+		await expect(down.table('USD', null)).rejects.toThrow('Could not reach');
+		expect(n).toBe(1);
+	});
+
+	it('stops sending after a 401 or a 429, for every currency and day, for a minute', async () => {
+		const { client, calls, tick } = setup([fail(429, 'rate_limit_exceeded', 'Burst rate limit exceeded')]);
+		await expect(client.table('USD', null)).rejects.toThrow('Try again in a minute');
+		await expect(client.table('EUR', null)).rejects.toThrow('Try again in a minute');
+		await expect(client.table('GBP', '2020-03-13')).rejects.toThrow('Try again in a minute');
+		expect(calls).toHaveLength(1);
+		tick(61 * 1000);
+		await expect(client.table('EUR', null)).rejects.toThrow('Try again in a minute');
+		expect(calls).toHaveLength(2);
+	});
+
+	it('does not let an answer to a request sent before clear() be stored or reach a later caller', async () => {
+		let release: (r: HttpReply) => void = () => undefined;
+		const calls: string[] = [];
+		const client = new RatesClient(
+			(url) => {
+				calls.push(url);
+				if (calls.length === 1) return new Promise<HttpReply>((resolve) => (release = resolve));
+				return Promise.resolve(LATEST);
+			},
+			() => KEY,
+		);
+		const stale = client.table('USD', null);
+		client.clear();
+		const fresh = await client.table('USD', null);
+		release(fail(401, 'invalid_api_key', 'old key'));
+		await expect(stale).rejects.toThrow('did not accept');
+		expect(fresh.rates.EUR).toBe(0.9355);
+		expect(calls).toHaveLength(2);
+		// The late 401 was not stored: the next call is answered from the fresh table.
+		await expect(client.table('USD', null)).resolves.toBe(fresh);
+	});
+
+	it('says so when the secret storage throws', async () => {
+		const client = new RatesClient(() => Promise.resolve(LATEST), () => {
+			throw new Error('storage broke');
+		});
+		await expect(client.table('USD', null)).rejects.toThrow('Could not read the API key from Obsidian secret storage');
+	});
+
+	it('sends the rate request with 12 decimal places', async () => {
+		const { client, calls } = setup([LATEST]);
+		await client.table('USD', null);
+		expect(calls[0]?.url).toContain('decimal_places=12');
 	});
 });

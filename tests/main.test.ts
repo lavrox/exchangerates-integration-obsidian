@@ -90,7 +90,7 @@ describe('plugin glue', () => {
 		expect(Array.from(root.querySelectorAll('code')).map((c) => c.textContent)).toEqual(['git:log', 'fx:usd', 'fx:usd:eur']);
 		expect(requests).toHaveLength(1);
 		expect(requests[0]?.headers['X-API-Key']).toBe('test-key-0123456789');
-		expect(requests[0]?.url).toBe('https://api.exchangerates.dev/v1/rates/latest/USD');
+		expect(requests[0]?.url).toBe('https://api.exchangerates.dev/v1/rates/latest/USD?decimal_places=12');
 		expect(requests[0]?.throw).toBe(false);
 	});
 
@@ -111,6 +111,6 @@ describe('plugin glue', () => {
 		registered.post[0]?.(root);
 		await settle();
 		await settle();
-		expect(root.textContent).toContain('exchangerates.dev: exchangerates.dev answered with HTTP 502');
+		expect(root.textContent).toBe('exchangerates.dev answered with HTTP 502.');
 	});
 });

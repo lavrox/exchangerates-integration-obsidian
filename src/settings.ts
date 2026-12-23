@@ -25,8 +25,8 @@ export class ExchangeratesSettingTab extends PluginSettingTab {
 			.addComponent((el) =>
 				new SecretComponent(this.app, el).setValue(this.plugin.settings.apiKeySecret).onChange(async (name) => {
 					this.plugin.settings.apiKeySecret = name ?? '';
-					this.plugin.client.clear();
 					await this.plugin.saveSettings();
+					this.plugin.refresh();
 				}),
 			);
 

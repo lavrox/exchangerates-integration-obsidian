@@ -29,14 +29,14 @@ describe('renderInto', () => {
 	it('shows a rate of one unit when there is no amount', async () => {
 		const el = document.createElement('span');
 		await renderInto(el, client().client, { from: 'USD', to: 'JPY', amount: null, date: null }, 2);
-		expect(el.textContent).toBe('1 USD = 161.68 JPY');
+		expect(el.textContent).toBe('1 USD = 161.6838 JPY');
 	});
 
 	it('puts an error in the note instead of throwing', async () => {
 		const el = document.createElement('span');
 		const bad = client({ status: 401, json: { success: false, error: { code: 'invalid_api_key', message: 'x' } } });
 		await renderInto(el, bad.client, { from: 'USD', to: 'EUR', amount: null, date: null }, 4);
-		expect(el.textContent).toContain('exchangerates.dev: exchangerates.dev did not accept');
+		expect(el.textContent).toBe('exchangerates.dev did not accept the API key. Check it in the plugin settings.');
 		expect(el.classList.contains('exchangerates-dev-error')).toBe(true);
 	});
 });
@@ -65,6 +65,13 @@ describe('renderBlock', () => {
 describe('format', () => {
 	const base: Conversion = { from: 'USD', to: 'EUR', amount: 1234567.891, rate: 0.9355, result: 1155000.123, asOf: '2026-12-22', rateDate: null, historical: false };
 
+	it('never shows a small result as 0, and shows the typed amount as typed', () => {
+		expect(formatNumber(0.00003, 2)).toBe('0.00003');
+		expect(formatText({ ...base, amount: 0.1, rate: 0.0003, result: 0.00003, from: 'USD', to: 'KWD' }, 2)).toBe('0.1 USD = 0.00003 KWD');
+		expect(formatText({ ...base, amount: 0.00001, rate: 1.2, result: 0.000012 }, 2)).toBe('0.00001 USD = 0.000012 EUR');
+		expect(formatText({ ...base, amount: null, result: null, rate: 1.07 }, 0)).toBe('1 USD = 1.07 EUR');
+	});
+
 	it('limits decimals and clamps the setting', () => {
 		expect(formatNumber(1.23456789, 2)).toBe('1.23');
 		expect(formatNumber(1.5, -5)).toBe('2');
@@ -73,7 +80,7 @@ describe('format', () => {
 
 	it('shows small rates with at least six digits', () => {
 		expect(formatRate(0.0000112, 2)).toBe('0.0000112');
-		expect(formatRate(161.6838, 2)).toBe('161.68');
+		expect(formatRate(161.6838, 2)).toBe('161.6838');
 	});
 
 	it('names the earlier day when a rate comes from one', () => {

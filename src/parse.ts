@@ -1,10 +1,10 @@
 import type { Expression } from './types';
 
-// A currency code has at least one letter: "100" is an amount, never a currency.
-const CODE = '(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{2,12}';
+// A currency code is exactly three letters, like the API's own currency endpoints; "100" is an amount, never a currency.
+const CODE = '[A-Za-z]{3}';
 const DATE = '\\d{4}-\\d{2}-\\d{2}';
 const WORDS = new Set(['TO', 'IN', 'INTO', 'ON', 'AT']);
-const AMOUNT = '\\d+(?:[.,]\\d+)?';
+const AMOUNT = '\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?';
 
 /** True for a real calendar day written as YYYY-MM-DD. */
 export function isIsoDate(text: string): boolean {
@@ -13,8 +13,18 @@ export function isIsoDate(text: string): boolean {
 	return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
 }
 
-function toAmount(text: string): number | null {
-	const value = Number(text.replace(',', '.'));
+/**
+ * An amount as people write it: 100, 12.5, 12,5 (a decimal comma) and 1,000 or 1,234,567.89 (thousands commas).
+ * "1,000" is one thousand, never one. Anything else with a comma is refused rather than guessed.
+ */
+export function toAmount(text: string): number | null {
+	const t = text.trim();
+	let normal: string;
+	if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) normal = t.replace(/,/g, '');
+	else if (/^\d+,\d+$/.test(t)) normal = t.replace(',', '.');
+	else if (/^\d+(\.\d+)?$/.test(t)) normal = t;
+	else return null;
+	const value = Number(normal);
 	return Number.isFinite(value) && value > 0 ? value : null;
 }
 

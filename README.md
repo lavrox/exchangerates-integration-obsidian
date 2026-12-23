@@ -1,6 +1,6 @@
-# exchangerates.dev for Obsidian
+# Exchangerates-dev for Obsidian
 
-Show currency exchange rates and conversions inside your notes, with live and historical rates from [exchangerates.dev](https://exchangerates.dev), a currency exchange rates API.
+Show currency exchange rates and conversions inside your notes, with daily and historical rates from [exchangerates.dev](https://exchangerates.dev), a currency exchange rates API.
 
 This is a third-party plugin from Lavrox, which runs exchangerates.dev. It is not made or endorsed by Obsidian.
 
@@ -32,21 +32,22 @@ GBP USD
 ## Set up
 
 1. Create a free API key at [exchangerates.dev](https://exchangerates.dev).
-2. In Obsidian, open **Settings → exchangerates.dev**, choose **API key**, and paste the key. It is kept in Obsidian's secret storage, not in the plugin's data file.
+2. In Obsidian, open **Settings → Exchangerates-dev**, choose **API key**, and paste the key. It is kept in Obsidian's secret storage, not in the plugin's data file.
 
 Needs Obsidian 1.11.4 or later. It uses no desktop-only features, so it is not marked desktop only.
 
 ## Things to know
 
-- **The latest rate is a daily reference value.** The plugin asks for each base currency once an hour and shows every pair of that base from the same answer, so a note with twenty rates in USD makes one request. Rates of past days are kept until you close Obsidian.
+- **The latest rate is a daily reference value.** The plugin asks for each base currency once an hour and shows every pair of that base from the same answer, so a note with twenty rates in USD makes one request. Past days that can no longer change (more than two days old) are kept until you close Obsidian; the last two days, which can still be revised, are kept for an hour.
 - **Weekends and holidays.** A rate for a day with no market data comes from the nearest earlier day. The hover text says which day.
-- **Requests.** Every successful call counts as one request against your plan, however much data it returns. Errors never count. A failed call is not repeated for a minute, so a broken note cannot use up your quota. The pricing page on [exchangerates.dev](https://exchangerates.dev) lists what each plan includes.
+- **Requests.** Every successful call counts as one request against your plan, however much data it returns. Errors never count. A failed call is not repeated for a minute, and after a rejected key or a rate-limit reply nothing is sent for a minute, so a broken note cannot use up your quota. The pricing page on [exchangerates.dev](https://exchangerates.dev) lists what each plan includes.
 - **History starts in 1980.** Earlier days are refused without a request.
-- **Amounts are calculated** from the rate: amount times rate, shown to the number of decimal places set in the plugin settings.
+- **Amounts are calculated** from the rate: amount times rate, shown to the number of decimal places set in the plugin settings (a result below 1 always keeps at least four significant digits). Write amounts as 100, 12.5, 12,5 or 1,000: a comma followed by exactly three digits is a thousands separator.
+- **Currency codes** are three letters, such as USD or EUR. The plugin covers the currencies of exchangerates.dev, not crypto assets.
 
 ## Network use and privacy
 
-The plugin calls one service: `https://api.exchangerates.dev`, run by Lavrox. Each request carries your API key (in the `X-API-Key` header) and the currency code and day you asked for. It uses Obsidian's own network function and sends nothing anywhere else. There is no telemetry, no ads, and the plugin reads no files outside what Obsidian gives it. An API key (an account on exchangerates.dev) is needed; a free plan is available.
+The plugin calls one service: `https://api.exchangerates.dev`, run by Lavrox. Each request carries your API key (in the `X-API-Key` header) and the currency code and day you asked for. It uses Obsidian's own network function and sends nothing anywhere else. The API's privacy policy is at https://lavrox.com/legal/privacy-policy. There is no telemetry in the plugin, no ads, and the plugin reads no files outside what Obsidian gives it. An API key (an account on exchangerates.dev) is needed; a free plan is available.
 
 The plugin does not read your notes except for the text of inline code and `exchangerates` code blocks it is asked to render.
 
